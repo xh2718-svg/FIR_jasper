@@ -1,0 +1,43 @@
+module v_fx2fp (
+  fx_32, fp_16
+);
+input [31:0] fx_32;
+input [15:0] fp_16;
+
+  wire sign = fx_32[31];
+  wire [31:0] magnitude = sign ? 32'd0 - fx_32 : fx_32;
+
+  // Assertion "fp_sign_matches"
+  //  The floating-point sign matches the fixed-point sign.
+  //
+  always_comb begin
+    a_fp_sign_matches: assert final (fp_16[15] == sign);
+  end
+
+  // Assertion "fp_small_magnitude_matches"
+  //  Magnitudes below 2^11 use exponent zero and the low ten bits.
+  //  This includes the case where the leading one is at bit 10.
+  //
+  always_comb begin
+    a_fp_small_magnitude_matches: assert final (
+      (magnitude >= 32'd2048) ||
+      (fp_16[14:0] == {5'd0, magnitude[9:0]})
+    );
+  end
+
+  // Assertion "fp_normal_magnitude_matches"
+  //  For each possible leading one, check the biased exponent and
+  //  the ten fraction bits immediately below the leading one.
+  //
+  for (genvar bit_index = 11; bit_index < 32; bit_index++) begin : g_normal
+    localparam [4:0] exponent = bit_index - 9;
+
+    always_comb begin
+      a_fp_normal_magnitude_matches: assert final (
+        ((magnitude >> bit_index) != 32'd1) ||
+        (fp_16[14:0] == {exponent, magnitude[bit_index-1 -: 10]})
+      );
+    end
+  end
+
+endmodule // v_fx2fp

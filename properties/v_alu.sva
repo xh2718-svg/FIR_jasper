@@ -1,0 +1,61 @@
+module v_alu (
+  clk2, rstn, clr,
+  din1, din2,
+  dout, fp_out
+);
+input clk2, rstn, clr;
+input [15:0] din1, din2;
+input [31:0] dout;
+input [15:0] fp_out;
+
+  wire signed [31:0] product = $signed(din1) * $signed(din2);
+  wire [31:0] mac_result = dout + product;
+  wire [15:0] fp_expected;
+
+  fx2fp fx2fp_ref (
+    .fx_32(dout),
+    .fp_16(fp_expected)
+  );
+
+  // Assertion "reset_outputs"
+  //  Active-low reset clears both output registers.
+  //
+  property reset_outputs;
+    @(posedge clk2) !rstn |=> (dout == 32'd0 && fp_out == 16'd0);
+  endproperty
+  a_reset_outputs: assert property (reset_outputs);
+
+  // Assertion "clear_outputs"
+  //  Active-low clear clears both output registers on the clock edge.
+  //
+  property clear_outputs;
+    @(posedge clk2) disable iff (!rstn)
+      (rstn && !clr) |=> (dout == 32'd0 && fp_out == 16'd0);
+  endproperty
+  a_clear_outputs: assert property (clear_outputs);
+
+  // Assertion "mac_result_matches"
+  //  The signed product is accumulated modulo 2^32.
+  //
+  property mac_result_matches;
+    @(posedge clk2) disable iff (!rstn)
+      (rstn && clr) |=> (dout == $past(mac_result));
+  endproperty
+  a_mac_result_matches: assert property (mac_result_matches);
+
+  // Assertion "fp_out_matches"
+  //  After a MAC, fp_out encodes the updated accumulator.
+  //
+  property fp_out_matches;
+    @(posedge clk2) disable iff (!rstn)
+      (rstn && clr) |=> (fp_out == fp_expected);
+  endproperty
+  a_fp_out_matches: assert property (fp_out_matches);
+
+  // Exercise clear with a nonzero accumulator and a MAC with a negative product.
+  c_clear_nonzero: cover property (@(posedge clk2) disable iff (!rstn)
+    (rstn && !clr && dout != 32'd0));
+  c_negative_product: cover property (@(posedge clk2) disable iff (!rstn)
+    (rstn && clr && din1[15] && !din2[15] && din2 != 16'd0));
+
+endmodule // v_alu

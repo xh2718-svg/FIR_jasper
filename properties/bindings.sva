@@ -1,0 +1,11 @@
+bind alu
+  v_alu i_alu (
+  .clk2(clk2), .rstn(rstn), .clr(clr),
+  .din1(din1), .din2(din2),
+  .dout(dout), .fp_out(fp_out)
+);
+
+bind fx2fp
+  v_fx2fp i_fx2fp (
+  .fx_32(fx_32), .fp_16(fp_16)
+);
