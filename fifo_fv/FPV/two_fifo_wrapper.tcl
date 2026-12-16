@@ -1,0 +1,47 @@
+# FPV run script for Task 2: two FIFOs compared in TWOFIFOWRAPPER
+# Pick the sub-task with the TASK environment variable (default 2A):
+#   cd FPV && env TASK=2A jg -fpv -proj jgproject_2A two_fifo_wrapper.tcl &
+#   cd FPV && env TASK=2B jg -fpv -proj jgproject_2B two_fifo_wrapper.tcl &
+#   cd FPV && env TASK=2C jg -fpv -proj jgproject_2C two_fifo_wrapper.tcl &
+#   2A: FIFO1 = FIFO2 = fifo_no_bug                -> asserts proven
+#   2B: FIFO1 = fifo_bug, FIFO2 = fifo_no_bug       -> flag asserts cex
+#   2C: as 2B + assume_no_idle (over-constraint)   -> asserts falsely proven, cover_idle unreachable
+clear -all
+
+# Select the sub-task
+if {[info exists env(TASK)]} {
+   set TASK $env(TASK)
+} else {
+   set TASK 2A
+}
+if {$TASK eq "2A"} {
+   set DEFINES {}
+} elseif {$TASK eq "2B"} {
+   set DEFINES {+define+TASK2B}
+} elseif {$TASK eq "2C"} {
+   set DEFINES {+define+TASK2B +define+TASK2C}
+} else {
+   error "TASK must be 2A, 2B or 2C (got $TASK)"
+}
+puts "=== Running Task $TASK (defines: $DEFINES) ==="
+
+# Locate the source files (path is relative to FPV/, where jg is started)
+set DESIGN_PATH ../design
+
+# Read the RTL: both FIFO versions (unique module names) and the wrapper with the SVA
+analyze -sv12 {*}$DEFINES \
+   ${DESIGN_PATH}/fifo_bug.sv \
+   ${DESIGN_PATH}/fifo_no_bug.sv \
+   ${DESIGN_PATH}/two_fifo_wrapper.sv
+
+# Build the design model: the wrapper is the top
+elaborate -top TWOFIFOWRAPPER
+
+# Clock and active-high reset, shared by both FIFOs
+clock clk
+reset rst
+
+# Inspect the design, run all properties, print the results
+get_design_info
+prove -all
+report
