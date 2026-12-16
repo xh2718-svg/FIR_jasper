@@ -10,12 +10,16 @@ set PROP_PATH ../properties
 
 analyze -sv \
   ${RTL_PATH}/alu.v \
-  ${RTL_PATH}/fx2fp.v
+  ${RTL_PATH}/fx2fp.v \
+  ${RTL_PATH}/imem.v \
+  ${RTL_PATH}/dmem.v
 
 # Analyze property files
 analyze -sv \
   ${PROP_PATH}/v_fx2fp.sva \
   ${PROP_PATH}/v_alu.sva \
+  ${PROP_PATH}/v_imem.sva \
+  ${PROP_PATH}/v_cmem.sva \
   ${PROP_PATH}/bindings.sva
   
 # Elaborate design and properties
