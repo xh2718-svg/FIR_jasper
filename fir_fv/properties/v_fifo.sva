@@ -1,0 +1,61 @@
+// FIFO checker: properties for designs/fifo.v, see results/fifo/fifo.md.
+// Attached with bind (fifo.v is not edited). No assumptions: wen, ren, din are free.
+// All signals below are fifo's own ports or internal registers (connected by name with .*).
+module v_fifo (
+    input        clk1,
+    input        clk2,
+    input        rstn,
+    input        wen,
+    input        ren,
+    input [15:0] din,
+    input [15:0] dout,
+    input        empty,
+    input        rptr
+);
+
+    // Count model (checker logic, not assumptions)
+    // W: accepted writes (wen && empty at a clk1 edge), R: accepted reads (ren && !empty at a clk2 edge)
+    reg  [1:0] W;
+    reg  [1:0] R;
+    wire [1:0] D = W - R;   // samples in the FIFO; 2-bit, so W - R wraps mod 4
+
+    always @(posedge clk1 or negedge rstn) begin
+        if (~rstn) begin
+            W <= 2'd0;
+        end
+        else if (wen && empty) begin
+            W <= W + 2'd1;
+        end
+    end
+
+    always @(posedge clk2 or negedge rstn) begin
+        if (~rstn) begin
+            R <= 2'd0;
+        end
+        else if (ren && ~empty) begin
+            R <= R + 2'd1;
+        end
+    end
+
+    // Write Assertions
+    fifo_write_data: assert property (@(posedge clk1) (wen && empty) |=> (dout == $past(din)));
+    fifo_write_hold: assert property (@(posedge clk1) !(wen && empty) |=> $stable(dout));
+
+    // Read Assertions
+    fifo_read_ptr:   assert property (@(posedge clk2) (ren && ~empty) |=> (rptr != $past(rptr)));
+    fifo_read_hold:  assert property (@(posedge clk2) !(ren && ~empty) |=> $stable(rptr));
+
+    // Dual-block Assertions
+    fifo_count_clk1: assert property (@(posedge clk1) (D == 2'd0) || (D == 2'd1));
+    fifo_count_clk2: assert property (@(posedge clk2) (D == 2'd0) || (D == 2'd1));
+    fifo_empty_clk1: assert property (@(posedge clk1) empty == (W == R));
+    fifo_empty_clk2: assert property (@(posedge clk2) empty == (W == R));
+
+    // Covers
+    fifo_write_full: cover property (@(posedge clk1) wen && ~empty);
+    fifo_read_empty: cover property (@(posedge clk2) ren && empty);
+    fifo_read2:      cover property (@(posedge clk2) R == 2'd2);
+
+endmodule
+
+bind fifo v_fifo v_fifo_0 (.*);

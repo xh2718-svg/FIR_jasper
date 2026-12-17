@@ -1,0 +1,25 @@
+# FPV run script for the fixed-to-float converter (fir_fv, module fx2fp)
+# Run from this folder:  cd FPV/fx2fp && jg -fpv fx2fp.tcl &
+# Results: results/fx2fp/fx2fp.md
+clear -all
+
+# Locate the source files (paths are relative to FPV/fx2fp/, where jg is started)
+set DESIGN_PATH ../../designs
+set PROP_PATH   ../../properties
+
+# Read the RTL (unchanged) and the checker; the checker attaches itself with bind
+# fx2fp.v uses always @(*), which Jasper rejects in -verilog mode, so both files use -sv12
+analyze -sv12 ${DESIGN_PATH}/fx2fp.v
+analyze -sv12 ${PROP_PATH}/v_fx2fp.sva
+
+# Build the design model: the converter alone is the top
+elaborate -top fx2fp
+
+# Clock and reset: none (combinational, no state); fx_32 is a free input
+clock -none
+reset -none
+
+# Inspect the design, run all properties, print the results
+get_design_info
+prove -all
+report

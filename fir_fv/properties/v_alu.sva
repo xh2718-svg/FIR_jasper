@@ -1,0 +1,99 @@
+// ALU checker for designs/alu.v (attached with bind at the end of this file).
+// Adapted from a teammate's 37-bit op-code ALU checker: op 00/01 (load/MAC) map to clr = 1 (MAC),
+// the output slice maps to fp_out = fx2fp(dout); load, hold and op = 11 have no counterpart here.
+module v_alu (
+  clk2, rstn, clr,
+  din1, din2,
+  dout, fp_out
+);
+input clk2, rstn, clr;
+input [15:0] din1, din2;
+input [31:0] dout;
+input [15:0] fp_out;
+
+  // ALU unit reference. The 33-bit sum keeps the carry/sign bit that
+  // the 32-bit accumulator drops when it wraps.
+  wire signed [31:0] product = $signed(din1) * $signed(din2);
+  wire [32:0] sum33 = {dout[31], dout} + {product[31], product};
+  wire [15:0] fp_expected;
+
+  fx2fp fx2fp_ref (
+    .fx_32(dout),
+    .fp_16(fp_expected)
+  );
+
+  // Assertion "clear_outputs"
+  //  Active-low clear clears both output registers on the clock edge.
+  //
+  property clear_outputs;
+    @(posedge clk2) !clr |=> (dout == 32'd0 && fp_out == 16'd0);
+  endproperty
+  a_clear_outputs: assert property (clear_outputs);
+
+  // Assertion "mac_reference"
+  //  A MAC adds the signed product; the accumulator keeps the low 32 bits of the sum (wraps mod 2^32).
+  //
+  property mac_reference;
+    @(posedge clk2) clr |=> (dout == $past(sum33[31:0]));
+  endproperty
+  a_mac_reference: assert property (mac_reference);
+
+  // Assertion "fp_out_matches"
+  //  fp_out always encodes the accumulator (also after reset and clear: fx2fp(0) = 0).
+  //
+  property fp_out_matches;
+    @(posedge clk2) fp_out == fp_expected;
+  endproperty
+  a_fp_out_matches: assert property (fp_out_matches);
+
+  // Cover "clear_nonzero"
+  //  Clear occurs while the accumulator holds a nonzero value.
+  //
+  property clear_nonzero;
+    @(posedge clk2) !clr && dout != 32'd0;
+  endproperty
+  c_clear_nonzero: cover property (clear_nonzero);
+
+  // Cover "clear_mac_mac"
+  //  Clear, then a MAC with a nonzero product, then another MAC.
+  //
+  property clear_mac_mac;
+    @(posedge clk2) !clr ##1 (clr && product != 32'd0) ##1 clr;
+  endproperty
+  c_clear_mac_mac: cover property (clear_mac_mac);
+
+  // Cover "negative_operand"
+  //  A MAC with the most negative input (din1 = -8.0 in Q4.12).
+  //
+  property negative_operand;
+    @(posedge clk2) clr && din1 == 16'h8000;
+  endproperty
+  c_negative_operand: cover property (negative_operand);
+
+  // Cover "negative_sum"
+  //  The accumulator is negative and fp_out is nonzero.
+  //
+  property negative_sum;
+    @(posedge clk2) dout[31] && fp_out != 16'd0;
+  endproperty
+  c_negative_sum: cover property (negative_sum);
+
+  // Cover "positive_overflow"
+  //  A MAC whose true sum is above 2^31 - 1, so the 32-bit accumulator wraps to negative.
+  //
+  property positive_overflow;
+    @(posedge clk2) clr && !sum33[32] && sum33[31];
+  endproperty
+  c_positive_overflow: cover property (positive_overflow);
+
+  // Cover "negative_overflow"
+  //  A MAC whose true sum is below -2^31, so the 32-bit accumulator wraps to positive.
+  //
+  property negative_overflow;
+    @(posedge clk2) clr && sum33[32] && !sum33[31];
+  endproperty
+  c_negative_overflow: cover property (negative_overflow);
+
+endmodule // v_alu
+
+bind alu v_alu v_alu_0 (.*);

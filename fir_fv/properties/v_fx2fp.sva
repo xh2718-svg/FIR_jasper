@@ -1,0 +1,59 @@
+module v_fx2fp (
+  fx_32, fp_16
+);
+input [31:0] fx_32;
+input [15:0] fp_16;
+
+  wire sign = fx_32[31];
+  wire [31:0] magnitude = sign ? 32'd0 - fx_32 : fx_32;
+
+  // Assertion "fp_sign_matches"
+  //  The floating-point sign matches the fixed-point sign.
+  //
+  a_fp_sign_matches: assert final (fp_16[15] == sign);
+
+  // Assertion "fp_small_magnitude_matches"
+  //  Magnitudes below 2^10 use exponent zero and the low ten bits.
+  //  (D-009: a leading one at bit 10 is a normal number, exponent 1.)
+  //
+  a_fp_small_magnitude_matches: assert final (
+    (magnitude >= 32'd1024) ||
+    (fp_16[14:0] == {5'd0, magnitude[9:0]})
+  );
+
+  // Assertion "fp_normal_magnitude_matches"
+  //  For each possible leading one, check the biased exponent and
+  //  the ten fraction bits immediately below the leading one.
+  //
+  for (genvar bit_index = 10; bit_index < 32; bit_index++) begin : g_normal
+    localparam [4:0] exponent = bit_index - 9;
+
+    a_fp_normal_magnitude_matches: assert final (
+      ((magnitude >> bit_index) != 32'd1) ||
+      (fp_16[14:0] == {exponent, magnitude[bit_index-1 -: 10]})
+    );
+  end
+
+  // Cover "subnormal"
+  //  A nonzero subnormal output occurs.
+  //
+  c_subnormal: cover final ((fp_16[14:10] == 5'd0) && (fp_16[9:0] != 10'd0));
+
+  // Cover "exp1"
+  //  Exponent 1 occurs: the D-009 range (magnitude 1024 to 2047) is reached.
+  //
+  c_exp1: cover final (fp_16[14:10] == 5'd1);
+
+  // Cover "neg_normal"
+  //  A negative input takes the normal path.
+  //
+  c_neg_normal: cover final (fp_16[15] && (fp_16[14:10] != 5'd0));
+
+  // Cover "max_exp"
+  //  The largest exponent, 22, occurs (only input: 32'h80000000).
+  //
+  c_max_exp: cover final (fp_16[14:10] == 5'd22);
+
+endmodule // v_fx2fp
+
+bind fx2fp v_fx2fp v_fx2fp_0 (.*);

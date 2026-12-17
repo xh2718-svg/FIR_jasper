@@ -1,0 +1,58 @@
+module v_imem (
+  clk2, rstn, update,
+  iaddr, din,
+  dout
+);
+input clk2, rstn, update;
+input [5:0] iaddr;
+input [15:0] din;
+input [15:0] dout;
+
+  reg [1023:0] samples;
+  wire [15:0] read_expected = samples[{iaddr, 4'b0000} +: 16];
+
+  always @(posedge clk2 or negedge rstn) begin
+    if (!rstn)
+      samples <= 1024'd0;
+    else if (update)
+      samples <= {samples[1007:0], din};
+  end
+
+  // Assertion "reset_output"
+  //  Active-low reset clears the output register.
+  //
+  property reset_output;
+    @(posedge clk2) !rstn |-> (dout == 16'd0);
+  endproperty
+  a_reset_output: assert property (reset_output);
+
+  // Assertion "update_output"
+  //  An update passes the newest sample to the output regardless of iaddr.
+  //
+  property update_output;
+    @(posedge clk2) disable iff (!rstn)
+      (rstn && update) |=> (dout == $past(din));
+  endproperty
+  a_update_output: assert property (update_output);
+
+  // Assertion "read_output_matches"
+  //  A read returns the sample at the selected position in the shift history.
+  //  Positions not yet filled after reset contain zero.
+  //
+  property read_output_matches;
+    @(posedge clk2) disable iff (!rstn)
+      (rstn && !update) |=> (dout == $past(read_expected));
+  endproperty
+  a_read_output_matches: assert property (read_output_matches);
+
+  // Exercise an update with a nonzero address and reads at both ends.
+  c_update_nonzero: cover property (@(posedge clk2) disable iff (!rstn)
+    (rstn && update && iaddr != 6'd0 && din != 16'd0));
+  c_read_newest: cover property (@(posedge clk2) disable iff (!rstn)
+    (rstn && !update && iaddr == 6'd0 && read_expected != 16'd0));
+  c_read_oldest: cover property (@(posedge clk2) disable iff (!rstn)
+    (rstn && !update && iaddr == 6'd63 && read_expected != 16'd0));
+
+endmodule // v_imem
+
+bind imem v_imem v_imem_0 (.*);
