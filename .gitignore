@@ -1,0 +1,8 @@
+# Course material (copyrighted), not for a public repo
+*.pdf
+
+# JasperGold project folders (created by every run)
+jgproject*/
+
+# Batch logs (contain user name and host paths; regenerate with ./run_<module>.sh -b)
+*_sva.log
