@@ -1,0 +1,205 @@
+// Controller schedule from DESIGN_GUIDE.md. EMPTY is unconstrained.
+module v_controller (
+  clk2, rstn, EMPTY,
+  WEN, VALID_OUT, CLEAR, UPDATE, REN,
+  cmem_counter, imem_counter, state
+);
+input clk2, rstn, EMPTY;
+input WEN, VALID_OUT, CLEAR, UPDATE, REN;
+input [5:0] cmem_counter, imem_counter;
+input [2:0] state;
+
+  localparam S0 = 3'b000, S1 = 3'b001, S2 = 3'b011,
+             S3 = 3'b110, S4 = 3'b111;
+
+  wire ready = (state == S1 || state == S3);
+  wire start = ready && !EMPTY;
+  wire zero_addr = (cmem_counter == 6'd0 && imem_counter == 6'd0);
+
+  // Count the first 64 active edges independently of WEN and the DUT counters.
+  // reads[d-1] records REN sampled d cycles ago, including starts in S3.
+  reg [6:0] load_count;
+  reg [65:0] reads;
+
+  always @(posedge clk2 or negedge rstn) begin
+    if (!rstn) begin
+      load_count <= 7'd0;
+      reads <= 66'd0;
+    end
+    else begin
+      if (load_count < 7'd64)
+        load_count <= load_count + 7'd1;
+      reads <= {reads[64:0], REN};
+    end
+  end
+
+  // Assertion "legal_state"
+  //  Only the five specified encodings are reachable.
+  //
+  property legal_state;
+    @(posedge clk2) disable iff (!rstn)
+      state inside {S0, S1, S2, S3, S4};
+  endproperty
+  a_legal_state: assert property (legal_state);
+
+  // Assertion "load_window"
+  //  S0 and active-low WEN cover exactly the first 64 cycles.
+  //
+  property load_window;
+    @(posedge clk2) disable iff (!rstn)
+      ((state == S0) == (load_count < 7'd64)) &&
+      (!WEN == (state == S0));
+  endproperty
+  a_load_window: assert property (load_window);
+
+  // Assertion "load_address"
+  //  Visit every coefficient address once in ascending order.
+  //
+  property load_address;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S0) |->
+      (cmem_counter == load_count[5:0] && imem_counter == 6'd0);
+  endproperty
+  a_load_address: assert property (load_address);
+
+  // Assertion "load_done"
+  //  The last coefficient write leads to idle with both addresses cleared.
+  //
+  property load_done;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S0 && cmem_counter == 6'd63)
+      |=> (state == S1 && zero_addr);
+  endproperty
+  a_load_done: assert property (load_done);
+
+  // Assertion "start_controls"
+  //  Read and shift together exactly when S1 or S3 sees a waiting sample.
+  //
+  property start_controls;
+    @(posedge clk2) disable iff (!rstn)
+      (REN == start && UPDATE == start);
+  endproperty
+  a_start_controls: assert property (start_controls);
+
+  // Assertion "start_run"
+  //  Start at address zero, including a restart directly from S3.
+  //
+  property start_run;
+    @(posedge clk2) disable iff (!rstn)
+      start |=> (state == S2 && zero_addr);
+  endproperty
+  a_start_run: assert property (start_run);
+
+  // Assertion "wait_empty"
+  //  Stay in or return to idle when no sample is available.
+  //
+  property wait_empty;
+    @(posedge clk2) disable iff (!rstn)
+      (ready && EMPTY) |=> (state == S1 && zero_addr);
+  endproperty
+  a_wait_empty: assert property (wait_empty);
+
+  // Assertion "address_match"
+  //  Both memories receive the same tap index throughout S2.
+  //
+  property address_match;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S2) |-> (imem_counter == cmem_counter);
+  endproperty
+  a_address_match: assert property (address_match);
+
+  // Assertion "address_step"
+  //  Advance one tap per cycle through address 63.
+  //
+  property address_step;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S2 && imem_counter < 6'd63)
+      |=> (state == S2 && imem_counter == $past(imem_counter) + 6'd1);
+  endproperty
+  a_address_step: assert property (address_step);
+
+  // Assertion "last_tap"
+  //  S4 follows the last read address and resets both counters.
+  //
+  property last_tap;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S2 && imem_counter == 6'd63)
+      |=> (state == S4 && zero_addr);
+  endproperty
+  a_last_tap: assert property (last_tap);
+
+  // Assertion "finish"
+  //  The final accumulation leads directly to the result state.
+  //
+  property finish;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S4) |=> (state == S3 && zero_addr);
+  endproperty
+  a_finish: assert property (finish);
+
+  // Assertion "clear_window"
+  //  Delay 1 primes the memories. Only delays 2 through 65 enable MAC.
+  //
+  property clear_window;
+    @(posedge clk2) disable iff (!rstn)
+      CLEAR == (|reads[64:1]);
+  endproperty
+  a_clear_window: assert property (clear_window);
+
+  // Assertion "valid_state"
+  //  Only S3 announces a result.
+  //
+  property valid_state;
+    @(posedge clk2) disable iff (!rstn)
+      VALID_OUT == (state == S3);
+  endproperty
+  a_valid_state: assert property (valid_state);
+
+  // Assertion "valid_latency"
+  //  Each read produces a result 66 cycles later. Reject extra pulses as well.
+  //
+  property valid_latency;
+    @(posedge clk2) disable iff (!rstn)
+      VALID_OUT == reads[65];
+  endproperty
+  a_valid_latency: assert property (valid_latency);
+
+  // Assertion "valid_pulse"
+  //  VALID_OUT lasts one cycle even if the next sample is already waiting.
+  //
+  property valid_pulse;
+    @(posedge clk2) disable iff (!rstn)
+      VALID_OUT |=> !VALID_OUT;
+  endproperty
+  a_valid_pulse: assert property (valid_pulse);
+
+  // Cover "back_to_back"
+  //  A new sample starts immediately after the previous result.
+  //
+  property back_to_back;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S3 && REN && UPDATE) ##1 (state == S2);
+  endproperty
+  c_back_to_back: cover property (back_to_back);
+
+  // Cover "return_idle"
+  //  The controller returns to idle when the FIFO is empty.
+  //
+  property return_idle;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S3 && EMPTY) ##1 (state == S1);
+  endproperty
+  c_return_idle: cover property (return_idle);
+
+  // Cover "last_address"
+  //  Both memory counters reach the final tap address.
+  //
+  property last_address;
+    @(posedge clk2) disable iff (!rstn)
+      (state == S2 && imem_counter == 6'd63 && cmem_counter == 6'd63);
+  endproperty
+  c_last_address: cover property (last_address);
+
+endmodule // v_controller
+
+bind controller v_controller v_controller_0 (.*);
