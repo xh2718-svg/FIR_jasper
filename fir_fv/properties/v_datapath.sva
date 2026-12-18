@@ -1,0 +1,103 @@
+// Connectivity only (DESIGN_GUIDE.md, datapath). Observe actual child ports
+// separately from the expected parent nets. Compare after delta cycles settle.
+module v_datapath (
+  clk1, clk2, rstn, clr, valid_in, ren, update, caddr, cen, wen, iaddr,
+  din, cin, fx_out, dout, imem_out, cmem_out, fifo_empty, fifo_out,
+  fifo_clk1, fifo_clk2, fifo_rstn, fifo_wen, fifo_ren, fifo_din, fifo_dout, fifo_empty_pin,
+  imem_clk2, imem_rstn, imem_update, imem_iaddr, imem_din, imem_dout,
+  cmem_clk2, cmem_cen, cmem_wen, cmem_caddr, cmem_din, cmem_dout,
+  alu_clk2, alu_rstn, alu_clr, alu_din1, alu_din2, alu_dout, alu_fp_out
+);
+input clk1, clk2, rstn, clr, valid_in, ren, update, cen, wen, fifo_empty;
+input [5:0] caddr, iaddr;
+input [15:0] din, cin, dout, imem_out, cmem_out, fifo_out;
+input [31:0] fx_out;
+
+input fifo_clk1, fifo_clk2, fifo_rstn, fifo_wen, fifo_ren, fifo_empty_pin;
+input [15:0] fifo_din, fifo_dout;
+input imem_clk2, imem_rstn, imem_update;
+input [5:0] imem_iaddr;
+input [15:0] imem_din, imem_dout;
+input cmem_clk2, cmem_cen, cmem_wen;
+input [5:0] cmem_caddr;
+input [15:0] cmem_din, cmem_dout;
+input alu_clk2, alu_rstn, alu_clr;
+input [15:0] alu_din1, alu_din2, alu_fp_out;
+input [31:0] alu_dout;
+
+  // Case equality allows matching unknowns on uninitialized memory outputs.
+  always_comb begin
+    // Assertion "fifo_input_connection"
+    //  FIFO write enable is valid_in, independent of the CMEM write enable.
+    //
+    a_fifo_input_connection: assert final (
+      {fifo_clk1, fifo_rstn, fifo_wen, fifo_din} === {clk1, rstn, valid_in, din}
+    );
+
+    // Assertion "fifo_read_connection"
+    //  The read port uses the core clock and exports the empty flag.
+    //
+    a_fifo_read_connection: assert final (
+      {fifo_clk2, fifo_ren, fifo_empty_pin} === {clk2, ren, fifo_empty}
+    );
+
+    // Assertion "fifo_imem_connection"
+    //  Both ends of the sample link connect to the internal fifo_out net.
+    //
+    a_fifo_imem_connection: assert final (
+      fifo_dout === fifo_out && imem_din === fifo_out
+    );
+
+    // Assertion "imem_connection"
+    //  Check the sample memory controls, address and output.
+    //
+    a_imem_connection: assert final (
+      {imem_clk2, imem_rstn, imem_update, imem_iaddr, imem_dout} ===
+      {clk2, rstn, update, iaddr, imem_out}
+    );
+
+    // Assertion "cmem_connection"
+    //  CMEM receives cin and the active-low cen and wen signals directly.
+    //
+    a_cmem_connection: assert final (
+      {cmem_clk2, cmem_cen, cmem_wen, cmem_caddr, cmem_din, cmem_dout} ===
+      {clk2, cen, wen, caddr, cin, cmem_out}
+    );
+
+    // Assertion "alu_input_connection"
+    //  Preserve operand order even though multiplication is commutative.
+    //
+    a_alu_input_connection: assert final (
+      {alu_din1, alu_din2} === {imem_out, cmem_out}
+    );
+
+    // Assertion "alu_control_connection"
+    //  Check the core clock, reset and clear connections.
+    //
+    a_alu_control_connection: assert final (
+      {alu_clk2, alu_rstn, alu_clr} === {clk2, rstn, clr}
+    );
+
+    // Assertion "output_connection"
+    //  Map the fixed-point and floating-point results to their respective ports.
+    //
+    a_output_connection: assert final (
+      {alu_dout, alu_fp_out} === {fx_out, dout}
+    );
+  end
+
+endmodule // v_datapath
+
+bind datapath v_datapath v_datapath_0 (
+  .fifo_clk1(fifo_0.clk1), .fifo_clk2(fifo_0.clk2), .fifo_rstn(fifo_0.rstn),
+  .fifo_wen(fifo_0.wen), .fifo_ren(fifo_0.ren), .fifo_din(fifo_0.din),
+  .fifo_dout(fifo_0.dout), .fifo_empty_pin(fifo_0.empty),
+  .imem_clk2(imem_0.clk2), .imem_rstn(imem_0.rstn), .imem_update(imem_0.update),
+  .imem_iaddr(imem_0.iaddr), .imem_din(imem_0.din), .imem_dout(imem_0.dout),
+  .cmem_clk2(cmem_0.clk2), .cmem_cen(cmem_0.cen), .cmem_wen(cmem_0.wen),
+  .cmem_caddr(cmem_0.caddr), .cmem_din(cmem_0.din), .cmem_dout(cmem_0.dout),
+  .alu_clk2(alu_0.clk2), .alu_rstn(alu_0.rstn), .alu_clr(alu_0.clr),
+  .alu_din1(alu_0.din1), .alu_din2(alu_0.din2),
+  .alu_dout(alu_0.dout), .alu_fp_out(alu_0.fp_out),
+  .*
+);
